@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="th">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My Rose</title>
+    <style>
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            background: #000;
+            overflow: hidden;
+        }
+
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        canvas {
+            height: min(100vh, calc(100vw * 16 / 9));
+            aspect-ratio: 9 / 16;
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="c" width="1080" height="1920"></canvas>
+    <script>
+
+        const TAU = Math.PI * 2;
+        const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        const norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+        const bez = (a, b, c, u) => [0, 1, 2].map(j => (1 - u) ** 2 * a[j] + 2 * (1 - u) * u * b[j] + u * u * c[j]);
+        const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+        const smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+        function makeRng(seed) {
+            let s = seed;
+            return () => {
+                s = (s + 0x6d2b79f5) | 0;
+                let t = Math.imul(s ^ (s >>> 15), 1 | s);
+                t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+        }
+
+        const STEM = [0.3, 2.4], LEAVES = [1.5, 2.9], BUD = [2.3, 3.1], OPEN_AT = 3.7, BLOOM = 2.8, MSG_AT = 6.8, PETALS_AT = 8.6, LOOP = 18;
+
+        const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+        const W = 1080, H = 1920, CW = 9, CHH = 15, COLS = W / CW, ROWS = H / CHH, NC = COLS * ROWS;
+        const RAMP = "-_=+<>{}[]rrcctvvxjjzznuooaee0088&&%$$QQBB#";
+        const letter = (light, shuffle) => RAMP[Math.max(0, Math.min(RAMP.length - 1, Math.round(light * (RAMP.length - 1) + 3 * (shuffle - 0.5))))];
+        const edgeLetter = (dx, dy) => { const ax = Math.abs(dx), ay = Math.abs(dy); return ax > 2.2 * ay ? '-' : ay > 2.2 * ax ? '|' : dx * dy > 0 ? '/' : '\\'; };
+
+        function petal(turn, along, open, angle) {
+            const spread = 1.4 + 4.2 * open, lean = (Math.PI / 2) * Math.exp(-angle / (spread * Math.PI));
+            const width = 1 - 0.5 * (1.25 * (1 - ((3.6 * angle) % TAU + TAU) % TAU / Math.PI) ** 2 - 0.25) ** 2;
+            const cup = 1.95653 * along ** 2 * (1.27689 * along - 1) ** 2 * Math.sin(lean);
+            const r = width * (along * Math.sin(lean) + cup * Math.cos(lean)), y = width * (along * Math.cos(lean) - cup * Math.sin(lean));
+            const wrap = Math.min(1, open / 0.7), tight = 0.32 + 0.68 * wrap, short = 0.42 + 0.58 * wrap;
+            return [[0.8 * tight * r * Math.sin(turn), 0.8 * short * y, 0.8 * tight * r * Math.cos(turn)],
+            [-Math.cos(lean) * Math.sin(turn), Math.sin(lean), -Math.cos(lean) * Math.cos(turn)]];
+        }
+        function roseTone([deep, mid, rim], along, outer) {
+            const a = Math.min(1, along * 1.8), b = Math.min(1, Math.max(0, (along - 0.74) * 4)), h = 0.35 * (1 - outer) ** 2, heart = 0.62 + 0.38 * outer ** 0.8;
+            return [0, 1, 2].map(j => { const t = deep[j] + (mid[j] - deep[j]) * a, u = t + (rim[j] - t) * b; return (u + (deep[j] - u) * h) * heart; });
+        }
+
+        const pts = [];
+        const add = (p, n, col, kind, t0, anchor = p) => pts.push({ p, n: norm(n), col, kind, t0, anchor, sh: hash(pts.length, 7) });
+        const rng = makeRng(7);
+        const D = norm([0, 0.8, 0.6]), C = [0, 0.45, 0], SIZE = 0.78;
+        const e1 = norm(cross(D, [0.3, 0.1, 1])), e2 = cross(D, e1);
+        const foot = [0, -1.75, 0], bend = [0.16, -0.55, 0.05], stemTop = C.map((v, j) => v - 0.3 * SIZE * D[j]);
+
+        for (let i = 0; i < 6000; i++) {
+            const u = rng(), t = rng() * TAU, p = bez(foot, bend, stemTop, u);
+            add([p[0] + 0.032 * Math.cos(t), p[1], p[2] + 0.032 * Math.sin(t)], [Math.cos(t), 0, Math.sin(t)], [0.45, 0.8, 0.55], 'stem', STEM[0] + (STEM[1] - STEM[0]) * u);
+        }
+        for (const [u0, sx, rise, len, delay] of [[0.3, -1, 0.45, 0.75, 0], [0.52, 1, 0.55, 0.62, 0.35], [0.14, 1, 0.2, 0.5, 0.6]]) {
+            const base = bez(foot, bend, stemTop, u0), dir = norm([sx, rise, 0.3]), across = norm([-dir[1], dir[0], 0]);
+            const a0 = LEAVES[0] + delay * (LEAVES[1] - LEAVES[0]) * 0.6;
+            for (let i = 0; i < 4200; i++) {
+                const s = rng(), v = rng() * 2 - 1;
+                const w = v * 0.13 * len * Math.sin(Math.PI * Math.sqrt(s));
+                const p = [0, 1, 2].map(j => base[j] + dir[j] * len * s + across[j] * w - (j === 1 ? 0.18 * len * s * s : 0));
+                const tone = 0.75 + 0.25 * (1 - Math.abs(v));
+                add(p, [across[0] * v * 0.9, across[1] * v * 0.9 + 0.2, 0.6], [0.45 * tone, 0.82 * tone, 0.55 * tone], 'leaf', a0 + 0.8 * s, base);
+            }
+        }
+        for (let k = 0; k < 5; k++) {
+            const a = k * TAU / 5 + 0.3, out = [0, 1, 2].map(j => e1[j] * Math.cos(a) + e2[j] * Math.sin(a)), side = cross(D, out);
+            for (let i = 0; i < 500; i++) {
+                const s = rng(), w = (rng() * 2 - 1) * 0.05 * (1 - s);
+                const p = [0, 1, 2].map(j => stemTop[j] + out[j] * 0.22 * s - D[j] * 0.08 * s * s + side[j] * w);
+                add(p, [out[0] + D[0], out[1] + D[1], out[2] + D[2]], [0.4, 0.75, 0.5], 'leaf', STEM[1] - 0.2 + 0.3 * s, stemTop);
+            }
+        }
+        {
+            const spin = rng() * TAU;
+            const at = v => [0, 1, 2].map(j => C[j] + SIZE * (e1[j] * v[0] + D[j] * (v[1] - 0.25) + e2[j] * v[2]));
+            const BLUE = [[0.04, 0.07, 0.32], [0.12, 0.32, 0.88], [0.55, 0.78, 1.0]];
+            for (let i = 0; i < 30000; i++) {
+                const angle = -TAU + 17 * Math.PI * rng() ** 1.25, along = rng() ** 0.6, outer = (angle + TAU) / (17 * Math.PI);
+                const [open, n] = petal(angle + spin, along, 0.7 + 0.8 * outer ** 1.6, angle), [shut] = petal(angle + spin, along, 0, angle);
+                add(at(open), [0, 1, 2].map(j => e1[j] * n[0] + D[j] * n[1] + e2[j] * n[2]), roseTone(BLUE, along, outer), 'rose', BUD[0] + (BUD[1] - BUD[0]) * rng(), at(shut));
+            }
+        }
+        const PETALS = Array.from({ length: 16 }, (_, i) => ({ t0: PETALS_AT + 0.55 * i, ph: hash(i, 3) }));
+
+        const CAM_H = 0.9, CAM_D = 6.5, F = 2650, CX = 540, CY = 820;
+        const PHI = Math.atan2(CAM_H - 0.25, CAM_D), SP = Math.sin(PHI), CP = Math.cos(PHI);
+        function project(x, y, z) {
+            const ry = y - CAM_H, rz = z - CAM_D, zc = -ry * SP - rz * CP;
+            if (zc < 0.5) return null;
+            const col = Math.floor((CX + F * x / zc) / CW), row = Math.floor((CY - F * (ry * CP - rz * SP) / zc) / CHH);
+            if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return null;
+            return { idx: row * COLS + col, zc };
+        }
+        const L = norm([-0.4, 0.62, 0.68]), FL = norm([0.8, 0.1, 0.55]), HL = norm([L[0], L[1] + 0.15, L[2] + 1]);
+
+        const DEP = new Float32Array(NC), CHR = new Array(NC), CR = new Float32Array(NC), CG = new Float32Array(NC), CB = new Float32Array(NC);
+        const GLW = new Float32Array(NC);
+        const css = (r, g, b) => `rgb(${Math.min(255, r * 255) | 0},${Math.min(255, g * 255) | 0},${Math.min(255, b * 255) | 0})`;
+
+        const sr = makeRng(99);
+        const STARS = Array.from({ length: 900 }, () => {
+            const idx = ((sr() * ROWS) | 0) * COLS + ((sr() * COLS) | 0), u = sr();
+            return [idx, u < 0.86 ? '.' : u < 0.96 ? '+' : '*', 0.25 + 0.6 * sr(), sr() * TAU, sr() < 0.1 ? [1, 0.55, 0.6] : [0.9, 0.9, 0.95]];
+        });
+        const SPARK = Array.from({ length: 30 }, () => [(6 + sr() * (ROWS - 12)) | 0, (6 + sr() * (COLS - 12)) | 0, 2 + ((sr() * 4) | 0), sr() * TAU, 0.5 + 0.9 * sr(), sr() < 0.3]);
+
+        const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+        const G1 = mk(W / 4, H / 4), G2 = mk(W / 8, H / 8), g1 = G1.getContext('2d'), g2 = G2.getContext('2d');
+
+        function frame(ts) {
+            DEP.fill(Infinity); CHR.fill(null); GLW.fill(0);
+            const th = 0.2 * Math.sin(ts * 0.42 + 0.4) + 0.03 * Math.sin(ts * 1.3), RC = Math.cos(th), RS = Math.sin(th);
+            const BOB = 0.012 * Math.sin(ts * 0.9);
+            const ba = (ts - OPEN_AT) / BLOOM, EOPEN = smooth(ba), FLASH = ba > 0 && ba < 1 ? Math.sin(Math.PI * ba) : 0;
+            for (let i = 0; i < pts.length; i++) {
+                const o = pts[i], age = ts - o.t0;
+                if (age < 0) continue;
+                const rose = o.kind === 'rose';
+                let [x, y, z] = o.p, [nx, ny, nz] = o.n;
+                const e = rose ? EOPEN : o.kind === 'leaf' && age < 0.5 ? smooth(age / 0.5) : 1, A = o.anchor;
+                if (e < 1) { x = A[0] + (x - A[0]) * e; y = A[1] + (y - A[1]) * e; z = A[2] + (z - A[2]) * e; }
+                [x, z] = [x * RC + z * RS, -x * RS + z * RC];
+                [nx, nz] = [nx * RC + nz * RS, -nx * RS + nz * RC];
+                y += BOB;
+                const s = project(x, y, z);
+                if (!s || s.zc >= DEP[s.idx]) continue;
+                const v = norm([-x, CAM_H - y, CAM_D - z]), nv = nx * v[0] + ny * v[1] + nz * v[2];
+                if (nv < 0 && o.kind !== 'stem') { nx = -nx; ny = -ny; nz = -nz; }
+                const lam = Math.min(1, Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]) + 0.4 * Math.max(0, nx * FL[0] + ny * FL[1] + nz * FL[2]));
+                const spec = Math.max(0, nx * HL[0] + ny * HL[1] + nz * HL[2]) ** 16;
+                const light = Math.min(1, (rose ? 0.12 : 0.04) + 0.6 * lam + 0.4 * spec);
+                const m = (rose ? 0.85 + 0.55 * lam : 0.38 + 0.55 * lam + 0.2 * spec) * (0.62 + 0.5 * hash(i, 3));
+                let r = o.col[0] * m, g = o.col[1] * m, b = o.col[2] * m, ch;
+                const lim = o.kind === 'stem' ? 0.42 : rose ? 0.06 : 0.22;
+                if (Math.abs(nv) < lim) { ch = edgeLetter(-ny, nx); r *= 1.2; g *= 1.2; b *= 1.2; }
+                else if (o.sh > (rose ? 0.8 : 0.72)) ch = o.sh > 0.94 ? '_' : edgeLetter(-ny + 0.4 * (o.sh - 0.8), nx);
+                else ch = letter(rose ? Math.min(1, 0.25 + 0.75 * Math.max(o.col[0], o.col[1], o.col[2])) * (0.4 + 0.6 * light) : light, o.sh);
+                let glow = rose ? 0.11 + 0.06 * lam : 0.07;
+                if (rose && FLASH > 0) { r += 0.25 * FLASH; g += 0.2 * FLASH; b += 0.2 * FLASH; glow += 0.08 * FLASH; }
+                const born = age < 0.25 ? 1 - age / 0.25 : 0;
+                if (born > 0) { r += (0.95 - r) * born; g += (0.95 - g) * born; b += (0.95 - b) * born; glow += 0.1 * born; if (born > 0.45) ch = '*'; }
+                DEP[s.idx] = s.zc; CHR[s.idx] = ch; CR[s.idx] = r; CG[s.idx] = g; CB[s.idx] = b; GLW[s.idx] = glow;
+            }
+
+            for (const p of PETALS) {
+                const age = ts - p.t0;
+                if (age < 0) continue;
+                let x = C[0] + 0.7 * (p.ph - 0.5) + 0.2 * Math.sin(age * 1.4 + p.ph * 9), y = C[1] - 0.1 - 0.32 * age, z = C[2] + 0.7;
+                if (y < -1.9) continue;
+                [x, z] = [x * RC + z * RS, -x * RS + z * RC];
+                const s = project(x, y, z);
+                if (!s) continue;
+                const f = Math.min(1, age / 0.4) * Math.min(1, Math.max(0, (y + 1.9) / 0.4));
+                DEP[s.idx] = 0; CHR[s.idx] = '(0)o'[((Math.sin(age * 5 + p.ph * 20) + 1) * 1.99) | 0];
+                CR[s.idx] = 0.2 * f; CG[s.idx] = 0.42 * f; CB[s.idx] = 0.95 * f; GLW[s.idx] = 0.12 * f;
+            }
+
+            for (const [idx, ch, br, ph, c] of STARS) {
+                if (DEP[idx] < Infinity) continue;
+                const m = br * (0.7 + 0.3 * Math.sin(ts * 1.1 + ph));
+                CHR[idx] = ch; CR[idx] = c[0] * m; CG[idx] = c[1] * m; CB[idx] = c[2] * m;
+            }
+            for (const [row, col, len, ph, sp, pinkish] of SPARK) {
+                const tw = Math.max(0, Math.sin(ts * sp + ph)) ** 1.6 * 0.8;
+                if (tw < 0.06) continue;
+                const set = (rr, cc, ch, m) => {
+                    if (rr < 0 || rr >= ROWS || cc < 0 || cc >= COLS) return;
+                    const idx = rr * COLS + cc;
+                    if (DEP[idx] < Infinity) return;
+                    CHR[idx] = ch; CR[idx] = m; CG[idx] = (pinkish ? 0.6 : 0.95) * m; CB[idx] = (pinkish ? 0.65 : 0.95) * m; DEP[idx] = 1e8;
+                };
+                set(row, col, '+', tw);
+                for (let s = 1; s <= len + 1; s++) {
+                    const m = tw * (1 - s / (len + 2)) * 0.7;
+                    set(row, col - s * 2, '-', m); set(row, col + s * 2, '-', m); set(row - s, col, '|', m); set(row + s, col, '|', m);
+                    if (s <= len - 1) {
+                        set(row - s, col + s * 2 - 1, '/', m * 0.7); set(row + s, col - s * 2 + 1, '/', m * 0.7);
+                        set(row - s, col - s * 2 + 1, '\\', m * 0.7); set(row + s, col + s * 2 - 1, '\\', m * 0.7);
+                    }
+                }
+            }
+
+            ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+            ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+            ctx.font = '13.5px Menlo, Consolas, monospace'; ctx.textBaseline = 'top';
+            g1.clearRect(0, 0, G1.width, G1.height);
+            for (let idx = 0; idx < NC; idx++) {
+                if (!CHR[idx]) continue;
+                const col = idx % COLS, row = Math.floor(idx / COLS);
+                let shade = 1;
+                if (DEP[idx] < 100) {
+                    let front = Infinity;
+                    if (row > 0) front = Math.min(front, DEP[idx - COLS]);
+                    if (col > 0) front = Math.min(front, DEP[idx - 1]);
+                    if (col < COLS - 1) front = Math.min(front, DEP[idx + 1]);
+                    if (front > 0 && front < DEP[idx] - 0.03) shade = 0.2;
+                }
+                ctx.fillStyle = css(CR[idx] * shade, CG[idx] * shade, CB[idx] * shade);
+                ctx.fillText(CHR[idx], col * CW, row * CHH);
+                if (GLW[idx] > 0) {
+                    const a = Math.min(1, GLW[idx]), bluey = CB[idx] > CG[idx] * 1.08;
+                    g1.fillStyle = bluey ? `rgba(40,90,235,${a})` : `rgba(30,170,75,${a})`;
+                    g1.fillRect(col * CW / 4 - 0.5, row * CHH / 4, 3, 4);
+                }
+            }
+            g2.clearRect(0, 0, G2.width, G2.height); g2.drawImage(G1, 0, 0, G2.width, G2.height);
+            ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true;
+            ctx.globalAlpha = 0.5; ctx.drawImage(G1, 0, 0, W, H);
+            ctx.globalAlpha = 0.8; ctx.drawImage(G2, 0, 0, W, H);
+            ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+
+            if (ts >= MSG_AT) {
+                const TXT = 'FOR YOU', GAP = 64, n = Math.min(TXT.length, Math.floor((ts - MSG_AT) / 0.2) + 1);
+                ctx.font = 'bold 58px Menlo, Consolas, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.shadowColor = 'rgba(255,60,90,0.85)'; ctx.shadowBlur = 24;
+                const x0 = CX - (TXT.length - 1) * GAP / 2;
+                for (let i = 0; i < n; i++) {
+                    const fresh = Math.max(0, 1 - (ts - MSG_AT - i * 0.2) / 0.35);
+                    ctx.fillStyle = css(1, 0.78 + 0.2 * fresh, 0.82 + 0.17 * fresh);
+                    ctx.fillText(TXT[i], x0 + i * GAP, 1790);
+                }
+                ctx.shadowBlur = 0; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+            }
+        }
+
+        let t = 0, playing = true, prev = performance.now();
+        function tick(now) {
+            const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
+            if (playing) { t += dt; if (t > LOOP) t = 0; }
+            frame(t);
+            requestAnimationFrame(tick);
+        }
+        cv.addEventListener('click', () => { playing = !playing; });
+        addEventListener('keydown', e => {
+            if (e.code === 'Space') { e.preventDefault(); playing = !playing; }
+            else if (e.key === 'r' || e.key === 'R') t = 0;
+        });
+        requestAnimationFrame(now => { prev = now; tick(now); });
+    </script>
+</body>
+
+</html>
